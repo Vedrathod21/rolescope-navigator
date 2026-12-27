@@ -1,0 +1,9 @@
+data/
+.env
+.env.*
+!.env.example
+dist-server/
+tests/
+scripts/
+Dockerfile
+.aistudio/

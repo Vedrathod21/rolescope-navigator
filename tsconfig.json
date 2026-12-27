@@ -12,5 +12,5 @@
     "isolatedModules": true,
     "noEmit": true
   },
-  "include": ["src", "server.ts", "tests"]
+  "include": ["src", "api", "server.ts", "tests"]
 }

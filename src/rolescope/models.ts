@@ -4,6 +4,51 @@
  */
 
 import crypto from "node:crypto";
+import { csvEscape } from "./validation.js";
+
+export const RULE_VERSION = "2026.02-eu-ai-act-1.0";
+export const ENGINE_VERSION = "2.0.0";
+
+export type FactState =
+  | "confirmed"
+  | "missing"
+  | "assumed"
+  | "inferred"
+  | "uncertain";
+
+export interface FactConflict {
+  id: string;
+  severity: "high" | "medium";
+  title: string;
+  description: string;
+  fields: string[];
+  resolution_hint: string;
+}
+
+export interface MissingFactItem {
+  field: string;
+  label: string;
+  why_needed: string;
+  article: string;
+  impact: "critical" | "recommended";
+}
+
+export interface FactSummary {
+  confirmed_count: number;
+  missing_count: number;
+  assumed_count: number;
+  inferred_count: number;
+  uncertain_count: number;
+}
+
+export interface ComplianceTaskTemplate {
+  id: string;
+  title: string;
+  article: string;
+  priority: "critical" | "high" | "medium" | "low";
+  owner_role: string;
+  description: string;
+}
 
 export enum AIActRole {
   PROVIDER = "provider",
@@ -47,6 +92,7 @@ export interface DeploymentContext {
   // Identity
   deployment_id: string;
   system_name: string;
+  model_family: string;
   organisation_name: string;
   assessment_date: string;
 
@@ -116,6 +162,10 @@ export interface DeploymentContext {
   // Free-form notes for the decision log
   notes: string;
   assessor: string;
+
+  // v2.0.0 provenance & evidence linking
+  unknown_fields: string[];
+  evidence_ids: string[];
 }
 
 export function createDeploymentContext(
@@ -124,6 +174,7 @@ export function createDeploymentContext(
   return {
     deployment_id: partial.deployment_id || crypto.randomUUID(),
     system_name: partial.system_name ?? "",
+    model_family: partial.model_family ?? "",
     organisation_name: partial.organisation_name ?? "",
     assessment_date: partial.assessment_date || new Date().toISOString(),
 
@@ -264,6 +315,12 @@ export function createDeploymentContext(
 
     notes: partial.notes ?? "",
     assessor: partial.assessor ?? "",
+    unknown_fields: Array.isArray(partial.unknown_fields)
+      ? partial.unknown_fields.filter((f): f is string => typeof f === "string")
+      : [],
+    evidence_ids: Array.isArray(partial.evidence_ids)
+      ? partial.evidence_ids.filter((id): id is string => typeof id === "string")
+      : [],
   };
 }
 
@@ -271,11 +328,15 @@ export interface DecisionLogEntry {
   step_id: string;
   timestamp: string;
   rule_id: string;
+  rule_version: string;
   legal_reference: string;
   question: string;
   observed_fact: string;
   conclusion: string;
   confidence: ConfidenceLevel;
+  confidence_reason: string;
+  fact_state: FactState;
+  depends_on: string[];
   weight: number;
   evidence: string[];
 }
@@ -303,20 +364,58 @@ export interface RiskClassification {
   transparency_obligations_apply: boolean;
 }
 
+export interface GrayZoneFlag {
+  code: string;
+  title: string;
+  article: string;
+  guidance: string;
+}
+
 export interface ClassificationResult {
   result_id: string;
   deployment_id: string;
   system_name: string;
+  model_family: string;
   organisation_name: string;
   classified_at: string;
   engine_version: string;
+  rule_version: string;
   role: RoleClassification;
   risk: RiskClassification;
   decision_log: DecisionLogEntry[];
+  gray_zones_flagged: GrayZoneFlag[];
+  conflicts: FactConflict[];
+  missing_facts: MissingFactItem[];
+  fact_summary: FactSummary;
+  recommended_tasks: ComplianceTaskTemplate[];
+  evidence_ids: string[];
   overall_confidence: ConfidenceLevel;
   recommendations: string[];
   requires_human_legal_review: boolean;
   disclaimer: string;
+}
+
+export interface ComparisonRuleDiff {
+  rule_id: string;
+  legal_reference: string;
+  status: "same" | "changed" | "only_a" | "only_b";
+  conclusion_a: string | null;
+  conclusion_b: string | null;
+  observed_a: string | null;
+  observed_b: string | null;
+}
+
+export interface ComparisonResult {
+  deployment_a: ClassificationResult;
+  deployment_b: ClassificationResult;
+  same_model_family: boolean;
+  role_changed: boolean;
+  risk_changed: boolean;
+  legal_review_changed: boolean;
+  added_articles_in_b: string[];
+  removed_articles_in_b: string[];
+  new_recommendations_in_b: string[];
+  rule_diffs: ComparisonRuleDiff[];
 }
 
 export const DEFAULT_DISCLAIMER =
@@ -331,6 +430,9 @@ export function formatDecisionLogMarkdown(result: ClassificationResult): string 
   const lines: string[] = [
     "# ROLESCOPE NAVIGATOR — Decision Log",
     `**System:** ${result.system_name}`,
+    ...(result.model_family
+      ? [`**Underlying Model / Family:** ${result.model_family}`]
+      : []),
     `**Organisation:** ${result.organisation_name}`,
     `**Deployment ID:** ${result.deployment_id}`,
     `**Result ID:** ${result.result_id}`,
@@ -341,7 +443,11 @@ export function formatDecisionLogMarkdown(result: ClassificationResult): string 
     `- **Primary Role:** \`${result.role.primary_role}\``,
     `- **Risk Tier:** \`${result.risk.risk_tier}\``,
     `- **Overall Confidence:** \`${result.overall_confidence}\``,
+    `- **Rule Version:** \`${result.rule_version}\``,
     `- **Human Legal Review Required:** ${result.requires_human_legal_review ? "YES" : "No"}`,
+    "",
+    "## Fact Integrity Summary",
+    `- Confirmed: ${result.fact_summary.confirmed_count} · Missing: ${result.fact_summary.missing_count} · Uncertain: ${result.fact_summary.uncertain_count} · Conflicts: ${result.conflicts.length}`,
     "",
     "## Reasoning Chain",
     "",
@@ -349,15 +455,32 @@ export function formatDecisionLogMarkdown(result: ClassificationResult): string 
 
   result.decision_log.forEach((entry, index) => {
     lines.push(
-      `### Step ${index + 1} — \`${entry.rule_id}\``,
+      `### Step ${index + 1} — \`${entry.rule_id}\` (v${entry.rule_version})`,
       `- **Legal reference:** ${entry.legal_reference}`,
+      `- **Fact state:** ${entry.fact_state}`,
       `- **Question:** ${entry.question}`,
       `- **Observed fact:** ${entry.observed_fact}`,
       `- **Conclusion:** ${entry.conclusion}`,
-      `- **Confidence:** ${entry.confidence}`,
+      `- **Confidence:** ${entry.confidence} (${entry.confidence_reason})`,
       ""
     );
   });
+
+  if (result.conflicts.length > 0) {
+    lines.push("## Conflicting Facts Detected");
+    for (const c of result.conflicts) {
+      lines.push(`- **[${c.severity.toUpperCase()}] ${c.title}:** ${c.description}`);
+    }
+    lines.push("");
+  }
+
+  if (result.missing_facts.length > 0) {
+    lines.push("## Missing Information");
+    for (const m of result.missing_facts) {
+      lines.push(`- **${m.label}** (${m.article}): ${m.why_needed}`);
+    }
+    lines.push("");
+  }
 
   if (result.recommendations.length > 0) {
     lines.push("## Recommendations");
@@ -375,4 +498,84 @@ export function formatDecisionLogMarkdown(result: ClassificationResult): string 
   );
 
   return lines.join("\n");
+}
+
+export function formatExecutiveReportMarkdown(
+  result: ClassificationResult
+): string {
+  const lines: string[] = [
+    "# ROLESCOPE NAVIGATOR — Executive Compliance Brief",
+    `**System:** ${result.system_name || "Untitled deployment"}`,
+    `**Model Family:** ${result.model_family || "Not specified"}`,
+    `**Organisation:** ${result.organisation_name || "Not specified"}`,
+    `**Assessment Date:** ${result.classified_at}`,
+    `**Engine:** v${result.engine_version} · **Rule Set:** v${result.rule_version}`,
+    "",
+    "## Executive Verdict",
+    `- **Operator Role:** ${result.role.primary_role}`,
+    `- **Risk Tier:** ${result.risk.risk_tier}`,
+    `- **Confidence:** ${result.overall_confidence}`,
+    `- **Legal Review Required:** ${result.requires_human_legal_review ? "YES" : "No"}`,
+    `- **Open Conflicts:** ${result.conflicts.length}`,
+    `- **Missing Facts:** ${result.missing_facts.length}`,
+    `- **Gray Zones Flagged:** ${result.gray_zones_flagged.length}`,
+    `- **Linked Evidence Records:** ${result.evidence_ids.length}`,
+    "",
+    "## Key Rationale",
+    `- **Role:** ${result.role.rationale_summary}`,
+    `- **Risk:** ${result.risk.rationale_summary}`,
+    "",
+    "## Priority Compliance Actions",
+    ...result.recommended_tasks.map(
+      (t) => `- **[${t.priority.toUpperCase()}]** ${t.title} (${t.article}) — Owner: ${t.owner_role}`
+    ),
+    "",
+    "---",
+    result.disclaimer,
+  ];
+  return lines.join("\n");
+}
+
+export function formatRegistryCsv(results: ClassificationResult[]): string {
+  const headers = [
+    "Result ID",
+    "Deployment Name",
+    "Model Family",
+    "Organisation",
+    "Primary Role",
+    "Art. 25 Upgrade",
+    "Risk Tier",
+    "Confidence",
+    "Legal Review Required",
+    "Conflicts",
+    "Missing Facts",
+    "Gray Zones",
+    "Evidence Count",
+    "Applicable Articles",
+    "Engine Version",
+    "Rule Version",
+    "Classified At",
+  ];
+  const rows = results.map((r) => [
+    r.result_id,
+    r.system_name,
+    r.model_family,
+    r.organisation_name,
+    r.role.primary_role,
+    r.role.role_upgrade_triggered ? "YES" : "NO",
+    r.risk.risk_tier,
+    r.overall_confidence,
+    r.requires_human_legal_review ? "YES" : "NO",
+    r.conflicts.length,
+    r.missing_facts.length,
+    r.gray_zones_flagged.length,
+    r.evidence_ids.length,
+    [...r.role.applicable_articles, ...r.risk.applicable_articles].join("; "),
+    r.engine_version,
+    r.rule_version,
+    r.classified_at,
+  ]);
+  return [headers, ...rows]
+    .map((line) => line.map((cell) => csvEscape(cell)).join(","))
+    .join("\n");
 }

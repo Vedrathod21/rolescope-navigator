@@ -11,5 +11,5 @@
     "skipLibCheck": true,
     "resolveJsonModule": true
   },
-  "include": ["server.ts", "src/rolescope/**/*.ts"]
+  "include": ["server.ts", "src/rolescope/**/*.ts", "src/server/**/*.ts"]
 }

@@ -12,10 +12,20 @@ import {
   AIActRole,
   AnnexIIIArea,
   type ClassificationResult,
+  type ComparisonResult,
+  type ComparisonRuleDiff,
+  type ComplianceTaskTemplate,
   ConfidenceLevel,
   DEFAULT_DISCLAIMER,
   type DecisionLogEntry,
   type DeploymentContext,
+  ENGINE_VERSION,
+  type FactConflict,
+  type FactState,
+  type FactSummary,
+  type GrayZoneFlag,
+  type MissingFactItem,
+  RULE_VERSION,
   type RiskClassification,
   RiskTier,
   type RoleClassification,
@@ -30,8 +40,28 @@ function uniqueStrings(items: string[]): string[] {
   return Array.from(new Set(items));
 }
 
+const RULE_DEPENDENCIES: Record<string, string[]> = {
+  "R-01": [],
+  "R-02": ["R-01"],
+  "R-03": ["R-02"],
+  "R-04": ["R-02", "R-03"],
+  "R-05": ["R-02", "R-03", "R-04"],
+  "R-06": ["R-02"],
+  "R-07": ["R-02", "R-03", "R-04", "R-05", "R-06"],
+  "R-08": ["R-07"],
+  "R-G1": ["R-02"],
+  "K-01": [],
+  "K-02": ["K-01"],
+  "K-03": ["K-01"],
+  "K-04": ["K-03"],
+  "K-05": ["K-03", "K-04"],
+  "K-06": ["K-02", "K-03"],
+  "K-07": ["K-02", "K-03", "K-06"],
+};
+
 export class RoleScopeEngine {
-  public static readonly ENGINE_VERSION = "1.0.0";
+  public static readonly ENGINE_VERSION = ENGINE_VERSION;
+  public static readonly RULE_VERSION = RULE_VERSION;
 
   public classify(input: Partial<DeploymentContext>): ClassificationResult {
     const ctx = createDeploymentContext(input);
@@ -39,31 +69,151 @@ export class RoleScopeEngine {
     const role = this.classifyRole(ctx, log);
     const risk = this.classifyRisk(ctx, log);
 
-    const overall = this.aggregateConfidence(role.confidence, risk.confidence);
+    const conflicts = this.detectConflicts(ctx, role, risk);
+    const missingFacts = this.detectMissingFacts(ctx, role, risk);
+    const grayZones = this.detectGrayZones(ctx, role, risk);
+    const factSummary = this.buildFactSummary(ctx, log, missingFacts);
+
+    let overall = this.aggregateConfidence(role.confidence, risk.confidence);
+    if (
+      conflicts.some((c) => c.severity === "high") ||
+      missingFacts.some((m) => m.impact === "critical")
+    ) {
+      overall = ConfidenceLevel.REQUIRES_LEGAL_REVIEW;
+    }
+
     const requiresReview =
       overall === ConfidenceLevel.LOW ||
       overall === ConfidenceLevel.REQUIRES_LEGAL_REVIEW ||
       role.role_upgrade_triggered ||
       risk.art_6_3_derogation_applied ||
       risk.profiling_override ||
-      risk.risk_tier === RiskTier.PROHIBITED;
+      risk.risk_tier === RiskTier.PROHIBITED ||
+      conflicts.length > 0;
 
     const recommendations = this.buildRecommendations(role, risk);
+    const recommendedTasks = this.generateTasks(
+      role,
+      risk,
+      conflicts,
+      missingFacts
+    );
 
     return {
       result_id: crypto.randomUUID(),
       deployment_id: ctx.deployment_id,
       system_name: ctx.system_name,
+      model_family: ctx.model_family,
       organisation_name: ctx.organisation_name,
       classified_at: new Date().toISOString(),
       engine_version: RoleScopeEngine.ENGINE_VERSION,
+      rule_version: RoleScopeEngine.RULE_VERSION,
       role,
       risk,
       decision_log: log,
+      gray_zones_flagged: grayZones,
+      conflicts,
+      missing_facts: missingFacts,
+      fact_summary: factSummary,
+      recommended_tasks: recommendedTasks,
+      evidence_ids: ctx.evidence_ids,
       overall_confidence: overall,
       recommendations,
       requires_human_legal_review: requiresReview,
       disclaimer: DEFAULT_DISCLAIMER,
+    };
+  }
+
+  public compare(
+    inputA: Partial<DeploymentContext>,
+    inputB: Partial<DeploymentContext>
+  ): ComparisonResult {
+    const a = this.classify(inputA);
+    const b = this.classify(inputB);
+
+    const articlesA = new Set([
+      ...a.role.applicable_articles,
+      ...a.risk.applicable_articles,
+    ]);
+    const articlesB = new Set([
+      ...b.role.applicable_articles,
+      ...b.risk.applicable_articles,
+    ]);
+
+    const addedArticles = Array.from(articlesB).filter(
+      (art) => !articlesA.has(art)
+    );
+    const removedArticles = Array.from(articlesA).filter(
+      (art) => !articlesB.has(art)
+    );
+    const recSetA = new Set(a.recommendations);
+    const newRecommendations = b.recommendations.filter(
+      (rec) => !recSetA.has(rec)
+    );
+
+    const mapA = new Map(a.decision_log.map((e) => [e.rule_id, e]));
+    const mapB = new Map(b.decision_log.map((e) => [e.rule_id, e]));
+    const allRuleIds = uniqueStrings([
+      ...a.decision_log.map((e) => e.rule_id),
+      ...b.decision_log.map((e) => e.rule_id),
+    ]);
+
+    const ruleDiffs: ComparisonRuleDiff[] = allRuleIds.map((ruleId) => {
+      const entryA = mapA.get(ruleId);
+      const entryB = mapB.get(ruleId);
+      if (entryA && !entryB) {
+        return {
+          rule_id: ruleId,
+          legal_reference: entryA.legal_reference,
+          status: "only_a",
+          conclusion_a: entryA.conclusion,
+          conclusion_b: null,
+          observed_a: entryA.observed_fact,
+          observed_b: null,
+        };
+      }
+      if (!entryA && entryB) {
+        return {
+          rule_id: ruleId,
+          legal_reference: entryB.legal_reference,
+          status: "only_b",
+          conclusion_a: null,
+          conclusion_b: entryB.conclusion,
+          observed_a: null,
+          observed_b: entryB.observed_fact,
+        };
+      }
+      const same =
+        entryA!.conclusion === entryB!.conclusion &&
+        entryA!.observed_fact === entryB!.observed_fact;
+      return {
+        rule_id: ruleId,
+        legal_reference: entryB!.legal_reference,
+        status: same ? "same" : "changed",
+        conclusion_a: entryA!.conclusion,
+        conclusion_b: entryB!.conclusion,
+        observed_a: entryA!.observed_fact,
+        observed_b: entryB!.observed_fact,
+      };
+    });
+
+    const sameModelFamily =
+      Boolean(a.model_family.trim()) &&
+      a.model_family.trim().toLowerCase() ===
+        b.model_family.trim().toLowerCase();
+
+    return {
+      deployment_a: a,
+      deployment_b: b,
+      same_model_family: sameModelFamily,
+      role_changed: a.role.primary_role !== b.role.primary_role,
+      risk_changed: a.risk.risk_tier !== b.risk.risk_tier,
+      legal_review_changed:
+        a.requires_human_legal_review !== b.requires_human_legal_review,
+      added_articles_in_b: addedArticles,
+      removed_articles_in_b: removedArticles,
+      new_recommendations_in_b: newRecommendations,
+      rule_diffs: ruleDiffs,
     };
   }
 
@@ -684,17 +834,34 @@ export class RoleScopeEngine {
     observed: string,
     conclusion: string,
     confidence: ConfidenceLevel,
-    evidence: string[] = []
+    evidence: string[] = [],
+    factState: FactState = "confirmed"
   ): void {
+    const resolvedState: FactState =
+      confidence === ConfidenceLevel.REQUIRES_LEGAL_REVIEW
+        ? "uncertain"
+        : factState;
+
+    const confidenceReason =
+      confidence === ConfidenceLevel.HIGH
+        ? "Deterministic match on confirmed deployment inputs."
+        : confidence === ConfidenceLevel.MEDIUM
+        ? "Conditional outcome requiring documentation or contextual verification."
+        : "Uncertain boundary, gray zone, or missing decisive fact — legal review required.";
+
     log.push({
       step_id: crypto.randomUUID().slice(0, 8),
       timestamp: new Date().toISOString(),
       rule_id: ruleId,
+      rule_version: RoleScopeEngine.RULE_VERSION,
       legal_reference: legalRef,
       question,
       observed_fact: observed,
       conclusion,
       confidence,
+      confidence_reason: confidenceReason,
+      fact_state: resolvedState,
+      depends_on: RULE_DEPENDENCIES[ruleId] ?? [],
       weight: 1.0,
       evidence,
     });
@@ -773,5 +940,425 @@ export class RoleScopeEngine {
       );
     }
     return recs;
+  }
+
+  private detectGrayZones(
+    ctx: DeploymentContext,
+    role: RoleClassification,
+    risk: RiskClassification
+  ): GrayZoneFlag[] {
+    const flags: GrayZoneFlag[] = [];
+
+    if (
+      ctx.commissioned_development &&
+      !ctx.places_on_market_under_own_name &&
+      !ctx.puts_into_service_under_own_name
+    ) {
+      flags.push({
+        code: "R-G1",
+        title: "Commissioned development without own-name placement",
+        article: "Art. 3(3)",
+        guidance:
+          "Having a system developed triggers Provider wording, yet market placement or putting into service under your own name/trademark is typically decisive. Document vendor contract allocation.",
+      });
+    }
+
+    if (
+      ctx.puts_own_name_or_trademark_on_system &&
+      !ctx.developed_by_org &&
+      !ctx.commissioned_development
+    ) {
+      flags.push({
+        code: "GZ-REBRAND",
+        title: "White-label / rebranding of a third-party model",
+        article: "Art. 25(1)(a)",
+        guidance:
+          "Applying your brand to a high-risk AI system shifts full Provider obligations onto your organisation regardless of who trained the underlying model.",
+      });
+    }
+
+    if (ctx.makes_substantial_modification) {
+      flags.push({
+        code: "GZ-MOD",
+        title: "Substantial modification / fine-tuning boundary",
+        article: "Art. 25(1)(b)",
+        guidance:
+          "Fine-tuning, retraining, or altering operating thresholds can constitute a substantial modification if it affects compliance or intended purpose. Preserve evaluation records comparing base vs modified behavior.",
+      });
+    }
+
+    if (ctx.changes_intended_purpose) {
+      flags.push({
+        code: "GZ-PURPOSE",
+        title: "Intended-purpose shift from upstream provider docs",
+        article: "Art. 25(1)(c)",
+        guidance:
+          "Deploying a general-purpose or low-risk system for a high-risk purpose outside the provider's instructions triggers reclassification as Provider.",
+      });
+    }
+
+    if (
+      risk.annex_iii_areas.length > 0 &&
+      !risk.profiling_override &&
+      risk.art_6_3_conditions_met.length > 0 &&
+      ctx.poses_significant_risk_of_harm === null
+    ) {
+      flags.push({
+        code: "GZ-63",
+        title: "Art. 6(3) derogation lacks significant-risk assessment",
+        article: "Art. 6(3)",
+        guidance:
+          "Narrow task conditions appear met, but no determination on significant risk of harm was supplied. Until documented and registered under Art. 49(2), treat the system as high-risk.",
+      });
+    }
+
+    if (
+      role.primary_role === AIActRole.DEPLOYER &&
+      ctx.uses_under_own_authority &&
+      !ctx.developed_by_org &&
+      !ctx.puts_own_name_or_trademark_on_system &&
+      !ctx.makes_substantial_modification &&
+      !ctx.changes_intended_purpose &&
+      (ctx.interacts_directly_with_natural_persons ||
+        ctx.generates_or_manipulates_content)
+    ) {
+      flags.push({
+        code: "GZ-API",
+        title: "Third-party API consumption boundary",
+        article: "Art. 3(4) · Art. 50",
+        guidance:
+          "Remains Deployer while consuming an unmodified model under the provider's intended purpose. Re-classify immediately if rebranding, fine-tuning, or changing the use case.",
+      });
+    }
+
+    return flags;
+  }
+
+  private detectConflicts(
+    ctx: DeploymentContext,
+    _role: RoleClassification,
+    risk: RiskClassification
+  ): FactConflict[] {
+    const conflicts: FactConflict[] = [];
+
+    if (
+      ctx.personal_non_professional_use &&
+      (ctx.places_on_market_under_own_name ||
+        ctx.puts_into_service_under_own_name ||
+        ctx.makes_available_on_eu_market)
+    ) {
+      conflicts.push({
+        id: "C-01",
+        severity: "high",
+        title: "Personal use conflicts with commercial market placement",
+        description:
+          "personal_non_professional_use is marked True alongside market placement or putting into service under your own name.",
+        fields: [
+          "personal_non_professional_use",
+          "places_on_market_under_own_name",
+          "makes_available_on_eu_market",
+        ],
+        resolution_hint:
+          "Verify whether the system is used strictly privately or supplied commercially. Commercial placement removes the Art. 3(4) personal exclusion.",
+      });
+    }
+
+    if (
+      ctx.developed_by_org &&
+      ctx.provider_established_outside_eu &&
+      ctx.org_established_in_eu &&
+      ctx.places_on_market_under_own_name
+    ) {
+      conflicts.push({
+        id: "C-02",
+        severity: "medium",
+        title: "In-house development conflicts with third-country provider flag",
+        description:
+          "The organisation is marked as EU-established and developing the system in-house while also indicating the upstream provider is outside the EU.",
+        fields: [
+          "developed_by_org",
+          "org_established_in_eu",
+          "provider_established_outside_eu",
+        ],
+        resolution_hint:
+          "Clarify which legal entity places the system on the Union market to distinguish Provider vs. Importer obligations.",
+      });
+    }
+
+    const annexICount = [
+      ctx.is_safety_component_of_product,
+      ctx.product_under_annex_i_legislation,
+      ctx.product_requires_third_party_conformity,
+    ].filter(Boolean).length;
+
+    if (annexICount > 0 && annexICount < 3) {
+      conflicts.push({
+        id: "C-03",
+        severity: "medium",
+        title: "Incomplete Annex I product-safety facts",
+        description: `Only ${annexICount} of 3 cumulative Annex I criteria are marked True. The Annex I high-risk route requires all three conditions.`,
+        fields: [
+          "is_safety_component_of_product",
+          "product_under_annex_i_legislation",
+          "product_requires_third_party_conformity",
+        ],
+        resolution_hint:
+          "Confirm with product regulatory counsel whether the underlying product requires third-party conformity assessment under Annex I legislation.",
+      });
+    }
+
+    if (
+      (ctx.makes_substantial_modification || ctx.changes_intended_purpose) &&
+      !ctx.system_remains_or_becomes_high_risk_after_change &&
+      (risk.annex_iii_areas.length > 0 || risk.annex_i_route)
+    ) {
+      conflicts.push({
+        id: "C-04",
+        severity: "high",
+        title: "High-risk signals active but post-change high-risk flag is False",
+        description:
+          "Substantial modification or purpose change is enabled alongside Annex I/III high-risk indicators, yet system_remains_or_becomes_high_risk_after_change is False.",
+        fields: [
+          "makes_substantial_modification",
+          "changes_intended_purpose",
+          "system_remains_or_becomes_high_risk_after_change",
+        ],
+        resolution_hint:
+          "Re-verify Art. 25(1)(b)–(c). If the modified system falls inside Annex I/III, Provider obligations apply.",
+      });
+    }
+
+    if (
+      ctx.performs_profiling_of_natural_persons &&
+      ctx.poses_significant_risk_of_harm === false &&
+      risk.annex_iii_areas.length > 0
+    ) {
+      conflicts.push({
+        id: "C-05",
+        severity: "medium",
+        title: "Profiling override blocks declared non-significant-risk exit",
+        description:
+          "poses_significant_risk_of_harm is False, but profiling of natural persons is enabled. Under Art. 6(3), profiling always keeps an Annex III system high-risk.",
+        fields: [
+          "performs_profiling_of_natural_persons",
+          "poses_significant_risk_of_harm",
+        ],
+        resolution_hint:
+          "Treat the system as High-Risk or verify technically that no profiling of natural persons occurs.",
+      });
+    }
+
+    return conflicts;
+  }
+
+  private detectMissingFacts(
+    ctx: DeploymentContext,
+    role: RoleClassification,
+    risk: RiskClassification
+  ): MissingFactItem[] {
+    const missing: MissingFactItem[] = [];
+
+    if (!ctx.intended_purpose.trim()) {
+      missing.push({
+        field: "intended_purpose",
+        label: "Intended purpose description",
+        why_needed:
+          "EU AI Act role and Annex III risk determinations depend critically on documented intended purpose.",
+        article: "Art. 3(12) · Art. 6",
+        impact: "recommended",
+      });
+    }
+
+    if (!ctx.model_family.trim()) {
+      missing.push({
+        field: "model_family",
+        label: "Underlying model / family identifier",
+        why_needed:
+          "Required to track when the same model receives different classifications across deployments.",
+        article: "Governance traceability",
+        impact: "recommended",
+      });
+    }
+
+    if (
+      risk.annex_iii_areas.length > 0 &&
+      !risk.profiling_override &&
+      risk.art_6_3_conditions_met.length > 0 &&
+      ctx.poses_significant_risk_of_harm === null
+    ) {
+      missing.push({
+        field: "poses_significant_risk_of_harm",
+        label: "Significant risk of harm assessment",
+        why_needed:
+          "Cannot confirm an Art. 6(3) derogation without a documented determination on significant risk of harm.",
+        article: "Art. 6(3)",
+        impact: "critical",
+      });
+    }
+
+    if (
+      role.primary_role === AIActRole.UNKNOWN &&
+      !ctx.personal_non_professional_use
+    ) {
+      missing.push({
+        field: "supply_chain_role",
+        label: "Operator supply-chain role confirmation",
+        why_needed:
+          "No definitive Provider, Deployer, Importer, Distributor, or Authorised Representative facts were confirmed.",
+        article: "Art. 3(3)–(7)",
+        impact: "critical",
+      });
+    }
+
+    for (const field of ctx.unknown_fields) {
+      if (!missing.some((m) => m.field === field)) {
+        missing.push({
+          field,
+          label: field.replace(/_/g, " "),
+          why_needed:
+            "Explicitly marked as Unknown during assessment. Not assumed to be False.",
+          article: "Fact integrity rule",
+          impact: "critical",
+        });
+      }
+    }
+
+    return missing;
+  }
+
+  private buildFactSummary(
+    ctx: DeploymentContext,
+    log: DecisionLogEntry[],
+    missingFacts: MissingFactItem[]
+  ): FactSummary {
+    const confirmedCount = log.filter((e) => e.fact_state === "confirmed").length;
+    const uncertainCount = log.filter((e) => e.fact_state === "uncertain").length;
+    const inferredCount = log.filter((e) => e.fact_state === "inferred").length;
+    const assumedCount = log.filter((e) => e.fact_state === "assumed").length;
+
+    return {
+      confirmed_count: confirmedCount,
+      missing_count: missingFacts.length,
+      assumed_count: assumedCount,
+      inferred_count: inferredCount,
+      uncertain_count: uncertainCount,
+    };
+  }
+
+  public generateTasks(
+    role: RoleClassification,
+    risk: RiskClassification,
+    conflicts: FactConflict[],
+    missingFacts: MissingFactItem[]
+  ): ComplianceTaskTemplate[] {
+    const tasks: ComplianceTaskTemplate[] = [];
+
+    if (risk.risk_tier === RiskTier.PROHIBITED) {
+      tasks.push({
+        id: "T-PROH-1",
+        title: "Halt deployment and escalate to General Counsel",
+        article: "Art. 5",
+        priority: "critical",
+        owner_role: "Legal Counsel",
+        description:
+          "Article 5 prohibited practice indicated. Suspend rollout, document the cessation decision, and assess remediation or decommissioning.",
+      });
+    }
+
+    if (role.role_upgrade_triggered) {
+      tasks.push({
+        id: "T-ART25-1",
+        title: "Document Article 25 Provider-upgrade obligations",
+        article: "Art. 25",
+        priority: "critical",
+        owner_role: "AI Governance Lead",
+        description:
+          "Review trademark, fine-tuning, or purpose-change scope and establish written contractual allocation with the upstream provider.",
+      });
+    }
+
+    if (risk.risk_tier === RiskTier.HIGH_RISK) {
+      tasks.push({
+        id: "T-HR-1",
+        title: "Establish risk management & technical documentation",
+        article: "Art. 9 · Art. 11",
+        priority: "high",
+        owner_role: "Product & Engineering",
+        description:
+          "Prepare Annex IV technical documentation, data governance records, accuracy/robustness testing, and post-market monitoring plan.",
+      });
+      tasks.push({
+        id: "T-HR-2",
+        title: "Configure human oversight & 6-month minimum logging",
+        article: "Art. 14 · Art. 26",
+        priority: "high",
+        owner_role: "Operations Owner",
+        description:
+          "Assign competent human oversight operators and ensure automated logs are retained for at least 6 months where required.",
+      });
+    }
+
+    if (risk.art_6_3_derogation_applied) {
+      tasks.push({
+        id: "T-63-1",
+        title: "Register Art. 6(3) non-high-risk assessment in EU database",
+        article: "Art. 6(3) · Art. 49(2)",
+        priority: "high",
+        owner_role: "Regulatory Compliance",
+        description:
+          "Archive the written significant-risk evaluation and complete EU database registration before placing on the market.",
+      });
+    }
+
+    if (risk.transparency_obligations_apply) {
+      tasks.push({
+        id: "T-50-1",
+        title: "Implement AI interaction and synthetic content disclosures",
+        article: "Art. 50",
+        priority: "medium",
+        owner_role: "Product & UX",
+        description:
+          "Verify users are clearly informed when interacting with an AI system or viewing AI-generated/manipulated content.",
+      });
+    }
+
+    if (conflicts.length > 0) {
+      tasks.push({
+        id: "T-CONF-1",
+        title: `Resolve ${conflicts.length} conflicting deployment fact(s)`,
+        article: "Fact integrity",
+        priority: "high",
+        owner_role: "Assessment Owner",
+        description:
+          "Reconcile contradictory inputs flagged by the classification engine before relying on this record in an audit.",
+      });
+    }
+
+    const criticalMissing = missingFacts.filter((m) => m.impact === "critical");
+    if (criticalMissing.length > 0) {
+      tasks.push({
+        id: "T-MISS-1",
+        title: `Supply ${criticalMissing.length} missing decisive fact(s)`,
+        article: "Fact integrity",
+        priority: "high",
+        owner_role: "Assessment Owner",
+        description:
+          "Replace Unknown markers with confirmed facts and attach supporting evidence.",
+      });
+    }
+
+    if (tasks.length === 0) {
+      tasks.push({
+        id: "T-MIN-1",
+        title: "Schedule periodic re-classification review",
+        article: "Governance",
+        priority: "low",
+        owner_role: "Product Owner",
+        description:
+          "Re-run classification whenever the intended purpose, upstream model, fine-tuning status, or supply-chain role changes.",
+      });
+    }
+
+    return tasks;
   }
 }

@@ -1,380 +1,451 @@
+@import "tailwindcss";
+
 :root {
-  color-scheme: light;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  background: #f5f6f8;
-  color: #141820;
+  /* Core */
+  --cd-black: #030509;
+  --cd-midnight: #080f1d;
+  --cd-surface: #101827;
+
+  /* Typography */
+  --cd-ivory: #f4f3ef;
+  --cd-muted: #929cab;
+  --cd-silver: #d9e0e8;
+
+  /* Accents */
+  --cd-platinum: #aab7c8;
+  --cd-gold: #c8a96b;
+  --cd-blue: #315d91;
+  --cd-violet: #6550a0;
+
+  /* Borders */
+  --cd-border: #252f3d;
+
+  /* Fonts */
+  --cd-heading: "Cormorant Garamond", Georgia, serif;
+  --cd-display: "Instrument Serif", Georgia, serif;
+  --cd-body: "Manrope", -apple-system, BlinkMacSystemFont, sans-serif;
+  --cd-nav: "Space Grotesk", -apple-system, BlinkMacSystemFont, sans-serif;
+  --cd-label: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Layout */
+  --cd-radius: 14px;
+  --cd-section-space: 120px;
+  --cd-container: 1440px;
+
+  /* Effects */
+  --cd-transition: 400ms ease;
+  --cd-shadow: 0 20px 60px #00000055;
 }
 
-* {
-  box-sizing: border-box;
+@theme {
+  --font-display: "Cormorant Garamond", Georgia, serif;
+  --font-serif-accent: "Instrument Serif", Georgia, serif;
+  --font-sans: "Manrope", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-nav: "Space Grotesk", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-body {
-  margin: 0;
-}
+@layer base {
+  html,
+  body {
+    background-color: var(--cd-black);
+    color: var(--cd-ivory);
+    font-family: var(--cd-body);
+    -webkit-font-smoothing: antialiased;
+    color-scheme: dark;
+  }
 
-.page {
-  max-width: 1440px;
-  margin: 0 auto;
-  padding: 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
+  h1,
+  h2,
+  h3 {
+    font-family: var(--cd-heading);
+    text-wrap: balance;
+    letter-spacing: -0.01em;
+  }
 
-.header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  background: #0f172a;
-  color: #f8fafc;
-  padding: 20px 24px;
-  border-radius: 10px;
-}
+  h4 {
+    font-family: var(--cd-display);
+    text-wrap: balance;
+  }
 
-.header h1 {
-  margin: 4px 0;
-  font-size: 1.6rem;
-  letter-spacing: 0.04em;
-}
+  :focus-visible {
+    outline: 2px solid var(--cd-gold);
+    outline-offset: 2px;
+  }
 
-.brand {
-  margin: 0;
-  font-size: 0.78rem;
-  text-transform: uppercase;
-  letter-spacing: 0.14em;
-  color: #cbd5e1;
-}
-
-.subtitle {
-  margin: 0;
-  color: #cbd5e1;
-  font-size: 0.92rem;
-}
-
-.version {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.85rem;
-  color: #cbd5e1;
-  border: 1px solid #334155;
-  padding: 4px 10px;
-  border-radius: 6px;
-}
-
-.card {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  padding: 18px 20px;
-}
-
-.section-head {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 14px;
-}
-
-.section-head h2 {
-  margin: 0;
-  font-size: 1.08rem;
-}
-
-.muted {
-  color: #64748b;
-  font-size: 0.84rem;
-}
-
-.scenario-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 10px;
-}
-
-.scenario-btn {
-  text-align: left;
-  background: #f8fafc;
-  border: 1px solid #cbd5e1;
-  border-radius: 8px;
-  padding: 10px 12px;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  color: #0f172a;
-}
-
-.scenario-btn:hover {
-  border-color: #334155;
-}
-
-.scenario-btn.active {
-  background: #0f172a;
-  border-color: #0f172a;
-  color: #f8fafc;
-}
-
-.scenario-btn.active .scenario-meta {
-  color: #cbd5e1;
-}
-
-.scenario-meta {
-  font-size: 0.78rem;
-  color: #475569;
-}
-
-.layout {
-  display: grid;
-  grid-template-columns: minmax(340px, 1fr) minmax(380px, 1.15fr);
-  gap: 16px;
-  align-items: start;
-}
-
-@media (max-width: 980px) {
-  .layout {
-    grid-template-columns: 1fr;
+  ::selection {
+    background-color: rgba(200, 169, 107, 0.28);
+    color: var(--cd-ivory);
   }
 }
 
-.text-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  margin-bottom: 10px;
+/* Signature Celestial Sovereignty surfaces */
+.cd-atmosphere {
+  background-color: var(--cd-black);
+  background-image:
+    radial-gradient(ellipse 75% 45% at 15% 0%, rgba(49, 93, 145, 0.14), transparent 70%),
+    radial-gradient(ellipse 60% 40% at 92% 18%, rgba(101, 80, 160, 0.1), transparent 65%),
+    linear-gradient(180deg, #030509 0%, #080f1d 55%, #030509 100%);
+  background-attachment: fixed;
 }
 
-@media (max-width: 600px) {
-  .text-grid {
-    grid-template-columns: 1fr;
+.cd-glass {
+  background: linear-gradient(
+    180deg,
+    rgba(16, 24, 39, 0.82) 0%,
+    rgba(8, 15, 29, 0.88) 100%
+  );
+  border: 1px solid var(--cd-border);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-radius: var(--cd-radius);
+  box-shadow: var(--cd-shadow);
+}
+
+.cd-header-glass {
+  background: rgba(3, 5, 9, 0.72);
+  border-bottom: 1px solid rgba(170, 183, 200, 0.16);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.cd-sidebar-glass {
+  background: linear-gradient(180deg, rgba(8, 15, 29, 0.96) 0%, rgba(3, 5, 9, 0.98) 100%);
+  border-right: 1px solid rgba(170, 183, 200, 0.16);
+}
+
+/* Signature Metallic Gradient Outline Button */
+.cd-btn-metallic {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgba(217, 224, 232, 0.34);
+  background: linear-gradient(135deg, rgba(16, 24, 39, 0.9), rgba(8, 15, 29, 0.96));
+  color: var(--cd-ivory);
+  transition:
+    border-color var(--cd-transition),
+    box-shadow var(--cd-transition),
+    transform var(--cd-transition);
+}
+
+.cd-btn-metallic:hover {
+  border-color: var(--cd-gold);
+  box-shadow: 0 0 24px rgba(200, 169, 107, 0.16);
+}
+
+.cd-btn-metallic::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    115deg,
+    transparent 20%,
+    rgba(217, 224, 232, 0.18) 48%,
+    transparent 76%
+  );
+  transform: translateX(-120%);
+  transition: transform 700ms ease;
+  pointer-events: none;
+}
+
+.cd-btn-metallic:hover::after {
+  transform: translateX(120%);
+}
+
+/* Selective Dynasty Gold Primary Button */
+.cd-btn-gold {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, #c8a96b 0%, #b18f52 100%);
+  color: #030509;
+  border: 1px solid rgba(244, 243, 239, 0.25);
+  transition:
+    filter var(--cd-transition),
+    box-shadow var(--cd-transition);
+}
+
+.cd-btn-gold:hover {
+  filter: brightness(1.06);
+  box-shadow: 0 0 28px rgba(200, 169, 107, 0.28);
+}
+
+/* The Light Realm — Eternal Ivory Contrast Section */
+.cd-light-realm {
+  background: linear-gradient(135deg, #f4f3ef 0%, #e7eaef 55%, #d9e0e8 100%);
+  color: #030509;
+  border: 1px solid rgba(170, 183, 200, 0.45);
+  border-radius: var(--cd-radius);
+}
+
+/* Thin Platinum Editorial Nav Underline */
+.cd-nav-item {
+  font-family: var(--cd-nav);
+  position: relative;
+  transition: color 280ms ease, background-color 280ms ease, border-color 280ms ease;
+}
+
+.cd-nav-item-active {
+  color: var(--cd-ivory);
+  background: linear-gradient(90deg, rgba(200, 169, 107, 0.12) 0%, rgba(49, 93, 145, 0.08) 100%);
+  border-left: 2px solid var(--cd-gold);
+}
+
+/* Subtle celestial scroll progress indicator */
+.cd-progress-track {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: rgba(170, 183, 200, 0.12);
+  z-index: 60;
+  pointer-events: none;
+}
+
+.cd-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #315d91 0%, #aab7c8 50%, #c8a96b 100%);
+  transition: width 160ms linear;
+}
+
+/* Cinematic reveal & subtle orbit motion */
+@keyframes cd-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }
 
-label {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 0.82rem;
-  font-weight: 600;
-  color: #334155;
+@keyframes cd-orbit-slow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
-input[type="text"],
-select,
-textarea {
-  font: inherit;
-  font-weight: 400;
-  color: #0f172a;
-  background: #ffffff;
-  border: 1px solid #cbd5e1;
-  border-radius: 6px;
-  padding: 7px 9px;
+.cd-reveal {
+  animation: cd-fade-up 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.notes-field {
-  margin-bottom: 12px;
+.cd-orbit {
+  transform-origin: center;
+  animation: cd-orbit-slow 64s linear infinite;
 }
 
-.group {
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  margin: 0 0 10px 0;
-  padding: 10px 12px;
+@media (prefers-reduced-motion: reduce) {
+  .cd-reveal,
+  .cd-orbit,
+  .cd-btn-metallic::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }
 
-.group legend {
-  font-size: 0.8rem;
-  font-weight: 700;
-  color: #0f172a;
-  padding: 0 6px;
+/* ============================================================================
+   UNIFIED CELESTIAL SOVEREIGNTY THEME HARMONIZATION
+   Adapts all 18 operational governance views to Midnight Navy / Infinite Black
+   / Platinum / Dynasty Gold without breaking a single layout or handler.
+   ============================================================================ */
+.cd-theme .bg-white:not(.cd-keep-light):not(.cd-light-realm *) {
+  background-color: #0b1322;
 }
 
-.checkbox-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 6px 12px;
+.cd-theme .bg-slate-50:not(.cd-light-realm *),
+.cd-theme .bg-slate-50\/60:not(.cd-light-realm *) {
+  background-color: rgba(16, 24, 39, 0.72);
 }
 
-.checkbox-row {
-  flex-direction: row;
-  align-items: center;
-  gap: 7px;
-  font-weight: 400;
-  color: #1e293b;
-  cursor: pointer;
+.cd-theme .bg-slate-100:not(.cd-light-realm *) {
+  background-color: #141f33;
 }
 
-.btn-row {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
+.cd-theme .bg-slate-200:not(.cd-light-realm *) {
+  background-color: #1d2a40;
 }
 
-.btn,
-.tab-btn {
-  font: inherit;
-  font-size: 0.84rem;
-  font-weight: 600;
-  border-radius: 6px;
-  padding: 7px 12px;
-  cursor: pointer;
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #0f172a;
+.cd-theme .bg-slate-900:not(.cd-light-realm *) {
+  background-color: #c8a96b;
+  color: #030509;
 }
 
-.btn.primary {
-  background: #0f172a;
-  border-color: #0f172a;
-  color: #ffffff;
+.cd-theme .hover\:bg-slate-800:hover:not(.cd-light-realm *) {
+  background-color: #d7ba80;
 }
 
-.btn.primary:disabled {
-  opacity: 0.6;
-  cursor: wait;
+.cd-theme .hover\:bg-slate-50:hover:not(.cd-light-realm *),
+.cd-theme .hover\:bg-slate-100:hover:not(.cd-light-realm *) {
+  background-color: rgba(170, 183, 200, 0.08);
 }
 
-.tab-btn.active {
-  background: #0f172a;
-  border-color: #0f172a;
-  color: #ffffff;
+.cd-theme .hover\:bg-slate-200:hover:not(.cd-light-realm *) {
+  background-color: rgba(170, 183, 200, 0.16);
 }
 
-.error-box {
-  background: #fef2f2;
-  color: #991b1b;
-  border: 1px solid #fecaca;
-  border-radius: 6px;
-  padding: 10px 12px;
-  margin-bottom: 12px;
-  font-size: 0.88rem;
+.cd-theme .border-slate-200:not(.cd-light-realm *),
+.cd-theme .border-slate-300:not(.cd-light-realm *),
+.cd-theme .border-slate-100:not(.cd-light-realm *) {
+  border-color: #252f3d;
 }
 
-.metrics {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 10px;
-  margin-bottom: 16px;
+.cd-theme .divide-slate-200 > :not(:first-child):not(.cd-light-realm *),
+.cd-theme .divide-slate-100 > :not(:first-child):not(.cd-light-realm *) {
+  border-color: rgba(37, 47, 61, 0.9);
 }
 
-.metric {
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  padding: 10px 12px;
-  background: #f8fafc;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
+.cd-theme .text-slate-900:not(.cd-light-realm *),
+.cd-theme .text-slate-950:not(.cd-light-realm *) {
+  color: #f4f3ef;
 }
 
-.metric-label {
-  font-size: 0.74rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: #64748b;
+.cd-theme .text-slate-800:not(.cd-light-realm *),
+.cd-theme .text-slate-700:not(.cd-light-realm *) {
+  color: #d9e0e8;
 }
 
-.metric-value {
-  font-size: 0.96rem;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+.cd-theme .text-slate-600:not(.cd-light-realm *) {
+  color: #aab7c8;
 }
 
-.tier-prohibited {
-  color: #b91c1c;
+.cd-theme .text-slate-500:not(.cd-light-realm *),
+.cd-theme .text-slate-400:not(.cd-light-realm *) {
+  color: #929cab;
 }
 
-.tier-high_risk {
-  color: #b45309;
+.cd-theme .text-white.bg-slate-900:not(.cd-light-realm *),
+.cd-theme button.bg-slate-900:not(.cd-light-realm *) {
+  color: #030509;
 }
 
-.tier-limited_risk {
-  color: #1d4ed8;
+.cd-theme input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+.cd-theme select,
+.cd-theme textarea {
+  background-color: #060c17;
+  color: #f4f3ef;
+  border-color: #252f3d;
 }
 
-.tier-minimal_risk {
-  color: #15803d;
+.cd-theme input::placeholder,
+.cd-theme textarea::placeholder {
+  color: #6b7688;
 }
 
-.review-yes {
-  color: #b91c1c;
+.cd-theme input:focus,
+.cd-theme select:focus,
+.cd-theme textarea:focus {
+  border-color: #c8a96b;
+  outline: none;
 }
 
-.rationale,
-.block {
-  margin-bottom: 14px;
+.cd-theme .bg-amber-50:not(.cd-light-realm *),
+.cd-theme .bg-amber-50\/60:not(.cd-light-realm *) {
+  background-color: rgba(200, 169, 107, 0.12);
 }
 
-.rationale h3,
-.block h3 {
-  margin: 0 0 6px 0;
-  font-size: 0.92rem;
+.cd-theme .border-amber-200:not(.cd-light-realm *) {
+  border-color: rgba(200, 169, 107, 0.36);
 }
 
-.rationale p {
-  margin: 0 0 4px 0;
-  font-size: 0.88rem;
+.cd-theme .text-amber-800:not(.cd-light-realm *),
+.cd-theme .text-amber-700:not(.cd-light-realm *) {
+  color: #e4c78b;
 }
 
-.rec-list {
-  margin: 0;
-  padding-left: 18px;
-  font-size: 0.88rem;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
+.cd-theme .bg-red-50:not(.cd-light-realm *) {
+  background-color: rgba(185, 28, 28, 0.14);
 }
 
-.log-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+.cd-theme .border-red-200:not(.cd-light-realm *) {
+  border-color: rgba(248, 113, 113, 0.35);
 }
 
-.log-entry {
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  padding: 10px 12px;
-  background: #f8fafc;
-  font-size: 0.84rem;
+.cd-theme .text-red-800:not(.cd-light-realm *),
+.cd-theme .text-red-700:not(.cd-light-realm *) {
+  color: #fca5a5;
 }
 
-.log-entry p {
-  margin: 4px 0 0 0;
+.cd-theme .bg-emerald-50:not(.cd-light-realm *) {
+  background-color: rgba(16, 185, 129, 0.12);
 }
 
-.log-head {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
+.cd-theme .border-emerald-200:not(.cd-light-realm *) {
+  border-color: rgba(52, 211, 153, 0.35);
 }
 
-.export-pane {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+.cd-theme .text-emerald-800:not(.cd-light-realm *),
+.cd-theme .text-emerald-700:not(.cd-light-realm *) {
+  color: #6ee7b7;
 }
 
-.code-box {
-  margin: 0;
-  padding: 12px;
-  border-radius: 8px;
-  background: #0f172a;
-  color: #e2e8f0;
-  font-size: 0.78rem;
-  line-height: 1.5;
-  overflow-x: auto;
-  max-height: 600px;
-  overflow-y: auto;
-  white-space: pre-wrap;
-  word-break: break-word;
+.cd-theme .bg-blue-50:not(.cd-light-realm *) {
+  background-color: rgba(49, 93, 145, 0.18);
 }
 
-.disclaimer {
-  margin-top: 16px;
-  padding-top: 12px;
-  border-top: 1px solid #e2e8f0;
-  font-size: 0.78rem;
-  color: #64748b;
+.cd-theme .border-blue-200:not(.cd-light-realm *) {
+  border-color: rgba(147, 197, 253, 0.35);
+}
+
+.cd-theme .text-blue-800:not(.cd-light-realm *),
+.cd-theme .text-blue-700:not(.cd-light-realm *) {
+  color: #93c5fd;
+}
+
+.cd-theme .text-indigo-700,
+.cd-theme .text-violet-700 {
+  color: #c4b5fd;
+}
+
+/* Preserve clean rounded architectural geometry */
+.cd-theme .rounded-lg {
+  border-radius: 14px;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media print {
+  aside,
+  header,
+  .no-print,
+  .cd-progress-track {
+    display: none !important;
+  }
+
+  main {
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: 100% !important;
+  }
+
+  html,
+  body,
+  .cd-atmosphere {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  .cd-theme .bg-white,
+  .cd-theme .bg-slate-50,
+  .cd-glass {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    box-shadow: none !important;
+  }
+
+  .cd-theme .text-slate-900,
+  .cd-theme .text-slate-800,
+  .cd-theme .text-slate-700 {
+    color: #0f172a !important;
+  }
+
+  .print-full {
+    grid-column: 1 / -1 !important;
+    border: none !important;
+    padding: 0 !important;
+  }
 }
